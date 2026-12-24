@@ -9,5 +9,5 @@
  * он предназначен для использования в клиентском коде.
  * Реальную защиту данных обеспечивают RLS-политики на стороне Supabase.
  */
-export const SUPABASE_URL = 'https://xtvfliynzoqscbfsdejj.supabase.co';
-export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh0dmZsaXluem9xc2NiZnNkZWpqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMyNjAzODYsImV4cCI6MjEwODgzNjM4Nn0._fslUCBVos6btO819t_GYQfdPiuWRbczR7AfhpJXZ8E';
+export const SUPABASE_URL = 'http://192.168.12.29:54321';
+export const SUPABASE_ANON_KEY = 'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH';

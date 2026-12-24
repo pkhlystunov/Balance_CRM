@@ -1,72 +1,47 @@
 /**
  * Центральный модуль авторизации и контроля доступа.
  *
- * ОПТИМИЗИРОВАНО: профиль кэшируется в памяти на 5 минут,
- * чтобы не делать запрос к БД при каждом переходе между страницами.
- *
  * КЛЮЧЕВОЕ ПРАВИЛО БЕЗОПАСНОСТИ:
  * роль пользователя ВСЕГДА берётся из таблицы profiles в БД
- * по id активной сессии. Кэш используется только для ускорения.
+ * по id активной сессии. Значение localStorage.user_role не
+ * является источником истины и используется только для
+ * отображения/кэша — оно может быть подделано пользователем.
  */
 import { supabase } from './supabase.js';
-
-// ===== КЭШ ПРОФИЛЯ В ПАМЯТИ =====
-let profileCache = null;
-let profileCacheExpiry = 0;
-const PROFILE_CACHE_TTL = 5 * 60 * 1000; // 5 минут
+import { queryWithRetry } from './utils.js';
 
 /**
- * Загружает профиль из БД или возвращает кэш.
+ * Загружает актуальный профиль пользователя из БД по сессии.
+ * Обновляет кэш в localStorage актуальными значениями.
  *
  * @param {string} userId
- * @returns {{ role: string, fullName: string } | null}
+ * @returns {{ role: string, fullName: string } | null} null — профиль не найден
  */
 async function loadProfile(userId) {
-    const now = Date.now();
-    
-    // Если кэш ещё валиден — возвращаем его
-    if (profileCache && profileCache.userId === userId && now < profileCacheExpiry) {
-        return profileCache;
-    }
-    
-    // Иначе идём в БД
-    const { data: profile, error } = await supabase
-        .from('profiles')
-        .select('role, full_name')
-        .eq('id', userId)
-        .single();
+    const { data: profile, error } = await queryWithRetry((signal) =>
+        supabase
+            .from('profiles')
+            .select('role, full_name')
+            .eq('id', userId)
+            .single()
+            .abortSignal(signal)
+    );
 
     if (error || !profile) return null;
 
-    // Сохраняем в кэш
-    profileCache = {
-        userId,
-        role: profile.role,
-        fullName: profile.full_name || 'Пользователь'
-    };
-    profileCacheExpiry = now + PROFILE_CACHE_TTL;
-
-    // Обновляем localStorage
+    // Обновляем кэш актуальными данными из БД
     localStorage.setItem('user_role', profile.role);
     localStorage.setItem('user_name', profile.full_name || 'Пользователь');
     localStorage.setItem('user_id', userId);
 
-    return profileCache;
-}
-
-/**
- * Сброс кэша профиля (вызывать при logout).
- */
-function clearProfileCache() {
-    profileCache = null;
-    profileCacheExpiry = 0;
+    return { role: profile.role, fullName: profile.full_name || 'Пользователь' };
 }
 
 /**
  * Гарантирует наличие активной сессии.
  * Если сессии нет — редирект на страницу входа.
  *
- * @returns {Promise<object|null>} сессия или null
+ * @returns {Promise<object|null>} сессия или null (страница уже редиректит)
  */
 export async function requireAuth() {
     const { data: { session } } = await supabase.auth.getSession();
@@ -75,12 +50,11 @@ export async function requireAuth() {
         return null;
     }
 
-    // Проверяем кэш перед запросом к БД
     const profile = await loadProfile(session.user.id);
     if (!profile) {
+        // Пользователь с сессией, но без профиля — выходим
         await supabase.auth.signOut();
         localStorage.clear();
-        clearProfileCache();
         window.location.href = 'index.html';
         return null;
     }
@@ -89,10 +63,12 @@ export async function requireAuth() {
 }
 
 /**
- * Гарантирует наличие сессии и одной из разрешённых ролей.
+ * Гарантирует наличие сессии и одну из разрешённых ролей.
+ * Роль проверяется по БД, а не по localStorage.
+ * Если роль не входит в список — редирект на dashboard с уведомлением.
  *
- * @param {string[]} allowedRoles
- * @returns {Promise<object|null>}
+ * @param {string[]} allowedRoles список разрешённых ролей
+ * @returns {Promise<object|null>} сессия или null
  */
 export async function requireRoles(allowedRoles) {
     const session = await requireAuth();
@@ -109,31 +85,37 @@ export async function requireRoles(allowedRoles) {
 }
 
 /**
- * Возвращает актуальную роль пользователя.
+ * Возвращает актуальную роль пользователя (только после requireAuth/requireRoles).
+ *
+ * @returns {string|null}
  */
 export function getCurrentRole() {
     return localStorage.getItem('user_role');
 }
 
 /**
- * Возвращает отображаемое имя пользователя.
+ * Возвращает отображаемое имя пользователя (после requireAuth).
+ *
+ * @returns {string|null}
  */
 export function getCurrentUserName() {
     return localStorage.getItem('user_name');
 }
 
 /**
- * Единая процедура выхода.
+ * Единая процедура выхода: signOut + очистка localStorage + редирект.
  */
 export async function logout() {
     await supabase.auth.signOut();
     localStorage.clear();
-    clearProfileCache();
     window.location.href = 'index.html';
 }
 
 /**
- * Для страницы входа: если сессия уже активна — редирект на dashboard.
+ * Для страницы входа: если сессия уже активна —
+ * сразу редирект на dashboard (не позволяем повторно логиниться).
+ *
+ * @returns {Promise<boolean>} true — сессия была активна (произошёл редирект)
  */
 export async function redirectIfLoggedIn() {
     const { data: { session } } = await supabase.auth.getSession();
@@ -143,9 +125,9 @@ export async function redirectIfLoggedIn() {
             window.location.href = 'dashboard.html';
             return true;
         }
+        // Сессия есть, профиля нет — сбрасываем сессию, чтобы не было подвешенного состояния
         await supabase.auth.signOut();
         localStorage.clear();
-        clearProfileCache();
     }
     return false;
 }
