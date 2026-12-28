@@ -39,7 +39,9 @@
                     <a href="siz-registry.html" class="menu-item" id="menu-siz"><i class="fas fa-vest"></i><span>Реестр СИЗ</span></a>
                     <a href="sout-opr.html" class="menu-item" id="menu-sout"><i class="fas fa-clipboard-list"></i><span>СОУТ и ОПР</span></a>
                     <a href="tech.html" class="menu-item" id="menu-tech"><i class="fas fa-wrench"></i><span>Техника</span></a>
-                    <a href="materials.html" class="menu-item active" id="menu-materials"><i class="fas fa-boxes-stacked"></i><span>Склад материалов</span></a>
+                    <a href="materials.html" class="menu-item" id="menu-materials">
+    <i class="fas fa-boxes-stacked"></i><span>Склад материалов</span>
+</a>
                     <a href="test-analytics.html" class="menu-item" id="menu-analytics"><i class="fas fa-chart-bar"></i><span>Аналитика тестов</span></a>
                     <a href="notifications.html" class="menu-item" id="menu-notifications"><i class="fas fa-bell"></i><span>Уведомления</span></a>
                     <a href="users.html" class="menu-item admin-only" id="menu-users"><i class="fas fa-users-cog"></i><span>Пользователи</span></a>
@@ -220,7 +222,7 @@
                 </div>
             </div>
 
-            <!-- Модальное окно -->
+            <!-- Модальное окно редактирования -->
             <div class="modal-overlay" id="modal">
                 <div class="modal-content modal-scrollable">
                     <div class="modal-header">
@@ -244,6 +246,7 @@
                 <div class="photo-preview-container" onclick="event.stopPropagation()">
                     <button class="photo-preview-close" onclick="closePhotoPreview()">&times;</button>
                     <img id="photoPreviewImg" src="" alt="Предпросмотр фото">
+                    <div id="photoPreviewError" style="display: none;"></div>
                     <div class="photo-preview-caption">Нажмите вне фото или ✕ для закрытия</div>
                 </div>
             </div>
