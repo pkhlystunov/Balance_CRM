@@ -13,7 +13,7 @@ let allMaterials = [];
 let allReceipts = [];
 let allIssues = [];
 
-// URL вашего Cloudflare Worker (не менять, если не пересоздавали Worker)
+// URL вашего Cloudflare Worker
 const YANDEX_PROXY_URL = 'https://yandex-photo-proxy.p-khlystunov.workers.dev';
 
 // ===== НАВИГАЦИЯ =====
@@ -379,13 +379,19 @@ window.openPhotoPreview = function(url) {
     if (errorBox) errorBox.style.display = 'none';
     img.style.display = 'block';
     img.src = '';
+    img.classList.remove('zoomed');
 
     const originalCaption = caption ? caption.textContent : '';
     if (caption) caption.textContent = 'Загрузка фото...';
 
-    // Конвертируем URL (для Яндекса — через Worker)
     const directUrl = convertImageUrl(url);
     img.src = directUrl;
+
+    // Зум по клику на изображение
+    img.onclick = function(e) {
+        e.stopPropagation();
+        img.classList.toggle('zoomed');
+    };
 
     img.onload = function () {
         if (caption) caption.textContent = originalCaption;
@@ -423,6 +429,8 @@ window.openPhotoPreview = function(url) {
 window.closePhotoPreview = function () {
     const overlay = document.getElementById('photoPreviewOverlay');
     if (overlay) overlay.classList.remove('active');
+    const img = document.getElementById('photoPreviewImg');
+    if (img) img.classList.remove('zoomed');
 };
 
 // ===== МОДАЛЬНОЕ ОКНО =====
