@@ -2,10 +2,8 @@
  * Логика склада материалов (materials.html).
  * Доступ: kladovshchik (полный), admin/engineer/chief_engineer/mechanic (полный), остальные — просмотр.
  *
- * ВАЖНО: для роли kladovshchik в боковом меню видны только:
- *   - Реестр СИЗ (menu-siz)
- *   - Склад материалов (menu-materials)
- *   - Уведомления (menu-notifications)
+ * Фото: поддерживаются Google Drive, Яндекс Диск (через Cloudflare Worker прокси), прямые ссылки.
+ * Worker URL: https://yandex-photo-proxy.p-khlystunov.workers.dev
  */
 import { supabase } from '../supabase.js';
 import { requireAuth, getCurrentRole, logout } from '../auth.js';
@@ -14,6 +12,9 @@ import { escapeHtml, displayValue, getEl } from '../utils.js';
 let allMaterials = [];
 let allReceipts = [];
 let allIssues = [];
+
+// URL вашего Cloudflare Worker (не менять, если не пересоздавали Worker)
+const YANDEX_PROXY_URL = 'https://yandex-photo-proxy.p-khlystunov.workers.dev';
 
 // ===== НАВИГАЦИЯ =====
 function updateUserInfo() {
@@ -26,7 +27,7 @@ function updateUserInfo() {
 
 /**
  * Скрытие пунктов меню по ролям.
- * Для кладовщика оставляем только: Реестр СИЗ, Склад материалов, Уведомления.
+ * Кладовщик видит только: Реестр СИЗ, Склад материалов, Уведомления.
  */
 function applyRoleToSidebar() {
     const role = localStorage.getItem('user_role');
@@ -38,10 +39,7 @@ function applyRoleToSidebar() {
         'menu-materials', 'menu-analytics', 'menu-notifications', 'menu-users'
     ];
 
-    // Для кладовщика оставляем только СИЗ, материалы и уведомления
     const kladovshchikVisibleIds = ['menu-siz', 'menu-materials', 'menu-notifications'];
-
-    // Для обычного пользователя — только уведомления
     const userVisibleIds = ['menu-notifications'];
 
     if (role === 'kladovshchik') {
@@ -93,13 +91,13 @@ function initSidebar() {
 }
 
 /**
- * Автоматически подсвечивает активный пункт меню на основе текущего URL.
- * Работает только если в HTML убран жёстко прописанный класс "active".
+ * Автоматически подсвечивает активный пункт меню по текущему URL.
+ * ВАЖНО: в HTML у пунктов меню не должно быть жёстко прописанного класса "active".
  */
 function highlightActiveMenu() {
     const currentPath = window.location.pathname.split('/').pop() || 'dashboard.html';
     const menuItems = document.querySelectorAll('.menu-item');
-    
+
     menuItems.forEach(item => {
         const href = item.getAttribute('href');
         if (href && href === currentPath) {
@@ -147,65 +145,36 @@ function calculateStock(material) {
     return { receipts, issues, current };
 }
 
-// ===== КОНВЕРТАЦИЯ ССЫЛОК (Google Drive + Яндекс Диск 360 + Яндекс Диск) =====
-async function convertImageUrl(url) {
+// ===== КОНВЕРТАЦИЯ ССЫЛОК (Google Drive + Яндекс Диск через Worker) =====
+function convertImageUrl(url) {
     if (!url) return '';
 
     // ===== GOOGLE DRIVE =====
     if (url.includes('drive.google.com')) {
         let fileId = null;
-
         const match1 = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
         if (match1) fileId = match1[1];
-
         if (!fileId) {
             const match2 = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
             if (match2) fileId = match2[1];
         }
-
         if (fileId) {
             return `https://lh3.googleusercontent.com/d/${fileId}`;
         }
     }
 
-    // ===== ЯНДЕКС ДИСК (все домены) =====
-    const isYandexDisk = 
-        url.includes('disk.yandex.ru') || 
-        url.includes('disk.360.yandex.ru') || 
-        url.includes('yadi.sk') ||
-        url.includes('cloud.yandex.ru');
+    // ===== ЯНДЕКС ДИСК — через Cloudflare Worker =====
+    const isYandexDisk =
+        url.includes('disk.yandex.ru') ||
+        url.includes('disk.360.yandex.ru') ||
+        url.includes('yadi.sk');
 
     if (isYandexDisk) {
-        try {
-            const apiUrl = `https://cloud-api.yandex.net/v1/disk/public/resources?public_key=${encodeURIComponent(url)}`;
-            const response = await fetch(apiUrl);
-            
-            if (response.ok) {
-                const data = await response.json();
-                
-                if (data.preview) {
-                    return data.preview;
-                }
-                
-                if (data.href) {
-                    return data.href;
-                }
-            }
-            
-            const downloadUrl = `https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key=${encodeURIComponent(url)}`;
-            const downloadResponse = await fetch(downloadUrl);
-            
-            if (downloadResponse.ok) {
-                const downloadData = await downloadResponse.json();
-                if (downloadData.href) {
-                    return downloadData.href;
-                }
-            }
-        } catch (error) {
-            console.error('Ошибка получения ссылки с Яндекс Диска:', error);
-        }
+        // Worker сам скачает файл и вернёт его как изображение
+        return `${YANDEX_PROXY_URL}?url=${encodeURIComponent(url)}`;
     }
 
+    // Прямая ссылка — как есть
     return url;
 }
 
@@ -396,7 +365,7 @@ window.switchTab = function(tabName) {
 };
 
 // ===== ПРЕДПРОСМОТР ФОТО =====
-window.openPhotoPreview = async function(url) {
+window.openPhotoPreview = function(url) {
     const overlay = document.getElementById('photoPreviewOverlay');
     const img = document.getElementById('photoPreviewImg');
     const errorBox = document.getElementById('photoPreviewError');
@@ -414,56 +383,39 @@ window.openPhotoPreview = async function(url) {
     const originalCaption = caption ? caption.textContent : '';
     if (caption) caption.textContent = 'Загрузка фото...';
 
-    try {
-        const directUrl = await convertImageUrl(url);
-        img.src = directUrl;
+    // Конвертируем URL (для Яндекса — через Worker)
+    const directUrl = convertImageUrl(url);
+    img.src = directUrl;
 
-        img.onload = function () {
-            if (caption) caption.textContent = originalCaption;
-        };
-
-        img.onerror = function () {
-            img.style.display = 'none';
-            if (caption) caption.textContent = originalCaption;
-
-            let platform = 'облачном хранилище';
-            if (url.includes('drive.google.com')) platform = 'Google Drive';
-            else if (url.includes('disk.360.yandex.ru')) platform = 'Яндекс 360 Диске';
-            else if (url.includes('disk.yandex.ru') || url.includes('yadi.sk')) platform = 'Яндекс Диске';
-
-            if (errorBox) {
-                errorBox.style.display = 'block';
-                errorBox.innerHTML = `
-                    <div style="text-align: center; padding: 20px;">
-                        <div style="font-size: 48px; margin-bottom: 10px;">📷</div>
-                        <p style="color: #7f8c8d; margin-bottom: 15px;">Не удалось загрузить фото напрямую.</p>
-                        <p style="color: #999; font-size: 12px; margin-bottom: 15px;">
-                            Убедитесь, что в ${platform} открыт доступ «По ссылке».
-                        </p>
-                        <a href="${escapeHtml(url)}" target="_blank" style="display: inline-block; padding: 10px 20px; background: #3498db; color: white; text-decoration: none; border-radius: 6px;">
-                            🔗 Открыть в облаке
-                        </a>
-                    </div>
-                `;
-            }
-        };
-    } catch (error) {
-        console.error('Ошибка загрузки фото:', error);
+    img.onload = function () {
         if (caption) caption.textContent = originalCaption;
+    };
+
+    img.onerror = function () {
+        img.style.display = 'none';
+        if (caption) caption.textContent = originalCaption;
+
+        let platform = 'облачном хранилище';
+        if (url.includes('drive.google.com')) platform = 'Google Drive';
+        else if (url.includes('disk.360.yandex.ru')) platform = 'Яндекс 360 Диске';
+        else if (url.includes('disk.yandex.ru') || url.includes('yadi.sk')) platform = 'Яндекс Диске';
 
         if (errorBox) {
             errorBox.style.display = 'block';
             errorBox.innerHTML = `
                 <div style="text-align: center; padding: 20px;">
-                    <div style="font-size: 48px; margin-bottom: 10px;">⚠️</div>
-                    <p style="color: #7f8c8d;">Ошибка загрузки: ${error.message}</p>
-                    <a href="${escapeHtml(url)}" target="_blank" style="display: inline-block; margin-top: 15px; padding: 10px 20px; background: #3498db; color: white; text-decoration: none; border-radius: 6px;">
+                    <div style="font-size: 48px; margin-bottom: 10px;">📷</div>
+                    <p style="color: #7f8c8d; margin-bottom: 15px;">Не удалось загрузить фото напрямую.</p>
+                    <p style="color: #999; font-size: 12px; margin-bottom: 15px;">
+                        Убедитесь, что в ${platform} открыт доступ «По ссылке».
+                    </p>
+                    <a href="${escapeHtml(url)}" target="_blank" style="display: inline-block; padding: 10px 20px; background: #3498db; color: white; text-decoration: none; border-radius: 6px;">
                         🔗 Открыть в облаке
                     </a>
                 </div>
             `;
         }
-    }
+    };
 
     overlay.classList.add('active');
 };
@@ -774,7 +726,7 @@ async function init() {
     updateUserInfo();
     applyRoleToSidebar();
     initSidebar();
-    highlightActiveMenu(); // ← АВТОМАТИЧЕСКАЯ ПОДСВЕТКА АКТИВНОГО ПУНКТА МЕНЮ
+    highlightActiveMenu();
 
     const role = getCurrentRole();
     const canEdit = ['admin', 'engineer', 'chief_engineer', 'mechanic', 'kladovshchik'].includes(role);
