@@ -208,6 +208,13 @@ td {
     font-size: 13px;
 }
 
+/* ===== БЛОК ОШИБКИ ЗАГРУЗКИ ФОТО ===== */
+#photoPreviewError {
+    padding: 20px;
+    min-width: 300px;
+    text-align: center;
+}
+
 /* ===== ПОИСК МАТЕРИАЛОВ ===== */
 .form-group {
     position: relative;
