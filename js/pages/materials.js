@@ -1,6 +1,11 @@
 /**
  * Логика склада материалов (materials.html).
  * Доступ: kladovshchik (полный), admin/engineer/chief_engineer/mechanic (полный), остальные — просмотр.
+ *
+ * ВАЖНО: для роли kladovshchik в боковом меню видны только:
+ *   - Реестр СИЗ (menu-siz)
+ *   - Склад материалов (menu-materials)
+ *   - Уведомления (menu-notifications)
  */
 import { supabase } from '../supabase.js';
 import { requireAuth, getCurrentRole, logout } from '../auth.js';
@@ -19,22 +24,42 @@ function updateUserInfo() {
     userEl.textContent = `${userName} (${role})`;
 }
 
+/**
+ * Скрытие пунктов меню по ролям.
+ * Для кладовщика оставляем только: Реестр СИЗ, Склад материалов, Уведомления.
+ */
 function applyRoleToSidebar() {
     const role = localStorage.getItem('user_role');
     const adminOnlyIds = ['menu-users'];
-    // menu-materials НЕ скрываем для кладовщика — он имеет полный доступ
-    const hiddenForRestricted = [
+
+    const allMenuIds = [
         'menu-situational', 'menu-control', 'menu-test',
         'menu-personnel', 'menu-siz', 'menu-sout', 'menu-tech',
-        'menu-analytics', 'menu-users'
+        'menu-materials', 'menu-analytics', 'menu-notifications', 'menu-users'
     ];
 
-    if (role === 'user') {
-        hiddenForRestricted.forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.style.display = 'none';
+    // Для кладовщика оставляем только СИЗ, материалы и уведомления
+    const kladovshchikVisibleIds = ['menu-siz', 'menu-materials', 'menu-notifications'];
+
+    // Для обычного пользователя — только уведомления
+    const userVisibleIds = ['menu-notifications'];
+
+    if (role === 'kladovshchik') {
+        allMenuIds.forEach(id => {
+            if (!kladovshchikVisibleIds.includes(id)) {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            }
+        });
+    } else if (role === 'user') {
+        allMenuIds.forEach(id => {
+            if (!userVisibleIds.includes(id)) {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            }
         });
     }
+
     if (role !== 'admin') {
         adminOnlyIds.forEach(id => {
             const el = document.getElementById(id);
@@ -63,6 +88,24 @@ function initSidebar() {
     document.addEventListener('click', (e) => {
         if (window.innerWidth <= 768 && !sidebar.contains(e.target) && !mobileToggle.contains(e.target) && sidebar.classList.contains('mobile-open')) {
             sidebar.classList.remove('mobile-open');
+        }
+    });
+}
+
+/**
+ * Автоматически подсвечивает активный пункт меню на основе текущего URL.
+ * Работает только если в HTML убран жёстко прописанный класс "active".
+ */
+function highlightActiveMenu() {
+    const currentPath = window.location.pathname.split('/').pop() || 'dashboard.html';
+    const menuItems = document.querySelectorAll('.menu-item');
+    
+    menuItems.forEach(item => {
+        const href = item.getAttribute('href');
+        if (href && href === currentPath) {
+            item.classList.add('active');
+        } else {
+            item.classList.remove('active');
         }
     });
 }
@@ -102,6 +145,68 @@ function calculateStock(material) {
         .reduce((sum, i) => sum + parseFloat(i.quantity || 0), 0);
     const current = parseFloat(material.initial_stock || 0) + receipts - issues;
     return { receipts, issues, current };
+}
+
+// ===== КОНВЕРТАЦИЯ ССЫЛОК (Google Drive + Яндекс Диск 360 + Яндекс Диск) =====
+async function convertImageUrl(url) {
+    if (!url) return '';
+
+    // ===== GOOGLE DRIVE =====
+    if (url.includes('drive.google.com')) {
+        let fileId = null;
+
+        const match1 = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+        if (match1) fileId = match1[1];
+
+        if (!fileId) {
+            const match2 = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+            if (match2) fileId = match2[1];
+        }
+
+        if (fileId) {
+            return `https://lh3.googleusercontent.com/d/${fileId}`;
+        }
+    }
+
+    // ===== ЯНДЕКС ДИСК (все домены) =====
+    const isYandexDisk = 
+        url.includes('disk.yandex.ru') || 
+        url.includes('disk.360.yandex.ru') || 
+        url.includes('yadi.sk') ||
+        url.includes('cloud.yandex.ru');
+
+    if (isYandexDisk) {
+        try {
+            const apiUrl = `https://cloud-api.yandex.net/v1/disk/public/resources?public_key=${encodeURIComponent(url)}`;
+            const response = await fetch(apiUrl);
+            
+            if (response.ok) {
+                const data = await response.json();
+                
+                if (data.preview) {
+                    return data.preview;
+                }
+                
+                if (data.href) {
+                    return data.href;
+                }
+            }
+            
+            const downloadUrl = `https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key=${encodeURIComponent(url)}`;
+            const downloadResponse = await fetch(downloadUrl);
+            
+            if (downloadResponse.ok) {
+                const downloadData = await downloadResponse.json();
+                if (downloadData.href) {
+                    return downloadData.href;
+                }
+            }
+        } catch (error) {
+            console.error('Ошибка получения ссылки с Яндекс Диска:', error);
+        }
+    }
+
+    return url;
 }
 
 // ===== ПОИСК МАТЕРИАЛОВ =====
@@ -179,7 +284,7 @@ function renderMaterials() {
 
         const id = escapeHtml(m.id);
         const photoHtml = m.photo_url
-            ? `<div class="photo-preview-trigger" onclick="openPhotoPreview('${escapeHtml(m.photo_url)}')">
+            ? `<div class="photo-preview-trigger" onclick="event.stopPropagation(); openPhotoPreview('${escapeHtml(m.photo_url)}')">
                  <i class="fas fa-camera" style="color: #3498db; cursor: pointer; font-size: 18px;"></i>
                </div>`
             : '<span style="color: #ccc;">—</span>';
@@ -291,25 +396,85 @@ window.switchTab = function(tabName) {
 };
 
 // ===== ПРЕДПРОСМОТР ФОТО =====
-window.openPhotoPreview = function(url) {
+window.openPhotoPreview = async function(url) {
     const overlay = document.getElementById('photoPreviewOverlay');
     const img = document.getElementById('photoPreviewImg');
-    
-    if (overlay && img) {
-        img.src = url;
-        overlay.classList.add('active');
-    } else {
+    const errorBox = document.getElementById('photoPreviewError');
+    const caption = document.querySelector('.photo-preview-caption');
+
+    if (!overlay || !img) {
         window.open(url, '_blank');
+        return;
     }
+
+    if (errorBox) errorBox.style.display = 'none';
+    img.style.display = 'block';
+    img.src = '';
+
+    const originalCaption = caption ? caption.textContent : '';
+    if (caption) caption.textContent = 'Загрузка фото...';
+
+    try {
+        const directUrl = await convertImageUrl(url);
+        img.src = directUrl;
+
+        img.onload = function () {
+            if (caption) caption.textContent = originalCaption;
+        };
+
+        img.onerror = function () {
+            img.style.display = 'none';
+            if (caption) caption.textContent = originalCaption;
+
+            let platform = 'облачном хранилище';
+            if (url.includes('drive.google.com')) platform = 'Google Drive';
+            else if (url.includes('disk.360.yandex.ru')) platform = 'Яндекс 360 Диске';
+            else if (url.includes('disk.yandex.ru') || url.includes('yadi.sk')) platform = 'Яндекс Диске';
+
+            if (errorBox) {
+                errorBox.style.display = 'block';
+                errorBox.innerHTML = `
+                    <div style="text-align: center; padding: 20px;">
+                        <div style="font-size: 48px; margin-bottom: 10px;">📷</div>
+                        <p style="color: #7f8c8d; margin-bottom: 15px;">Не удалось загрузить фото напрямую.</p>
+                        <p style="color: #999; font-size: 12px; margin-bottom: 15px;">
+                            Убедитесь, что в ${platform} открыт доступ «По ссылке».
+                        </p>
+                        <a href="${escapeHtml(url)}" target="_blank" style="display: inline-block; padding: 10px 20px; background: #3498db; color: white; text-decoration: none; border-radius: 6px;">
+                            🔗 Открыть в облаке
+                        </a>
+                    </div>
+                `;
+            }
+        };
+    } catch (error) {
+        console.error('Ошибка загрузки фото:', error);
+        if (caption) caption.textContent = originalCaption;
+
+        if (errorBox) {
+            errorBox.style.display = 'block';
+            errorBox.innerHTML = `
+                <div style="text-align: center; padding: 20px;">
+                    <div style="font-size: 48px; margin-bottom: 10px;">⚠️</div>
+                    <p style="color: #7f8c8d;">Ошибка загрузки: ${error.message}</p>
+                    <a href="${escapeHtml(url)}" target="_blank" style="display: inline-block; margin-top: 15px; padding: 10px 20px; background: #3498db; color: white; text-decoration: none; border-radius: 6px;">
+                        🔗 Открыть в облаке
+                    </a>
+                </div>
+            `;
+        }
+    }
+
+    overlay.classList.add('active');
 };
 
-window.closePhotoPreview = function() {
+window.closePhotoPreview = function () {
     const overlay = document.getElementById('photoPreviewOverlay');
     if (overlay) overlay.classList.remove('active');
 };
 
 // ===== МОДАЛЬНОЕ ОКНО =====
-window.openModal = function(type, id = null) {
+window.openModal = function (type, id = null) {
     const modal = getEl('modal');
     const form = getEl('modalForm');
     const fieldsContainer = getEl('modalFields');
@@ -342,7 +507,13 @@ window.openModal = function(type, id = null) {
                     <div class="form-group"><label>Начальный остаток</label><input type="number" id="f_initial_stock" step="0.01" value="0"></div>
                     <div class="form-group"><label>Мин. остаток (для уведомлений)</label><input type="number" id="f_min_stock" step="0.01" value="0"></div>
                     <div class="form-group"><label>Расположение</label><input type="text" id="f_location"></div>
-                    <div class="form-group"><label>Фото (URL)</label><input type="url" id="f_photo_url" placeholder="https://..."></div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label>Фото (URL)</label>
+                        <input type="url" id="f_photo_url" placeholder="https://disk.360.yandex.ru/i/... или https://drive.google.com/file/d/...">
+                        <small style="color: #7f8c8d; font-size: 11px; margin-top: 4px;">
+                            💡 Поддерживаются: Яндекс Диск (disk.yandex.ru, disk.360.yandex.ru, yadi.sk), Google Drive и прямые ссылки на изображения (.jpg, .png)
+                        </small>
+                    </div>
                 </div>
             </div>
         `;
@@ -429,7 +600,6 @@ window.openModal = function(type, id = null) {
 
     modal.classList.add('active');
 
-    // Подключаем обработчик поиска материала (для receipt и issue)
     if (type === 'receipt' || type === 'issue') {
         const searchInput = document.getElementById('f_material_search');
         if (searchInput) {
@@ -441,11 +611,11 @@ window.openModal = function(type, id = null) {
     }
 };
 
-window.closeModal = function() {
+window.closeModal = function () {
     getEl('modal').classList.remove('active');
 };
 
-window.saveData = async function(e) {
+window.saveData = async function (e) {
     e.preventDefault();
     const type = getEl('modalType').value;
     const id = getEl('editId').value;
@@ -528,10 +698,9 @@ window.saveData = async function(e) {
 };
 
 // ===== ЭКСПОРТ В EXCEL (3 ЛИСТА) =====
-window.exportToExcel = function() {
+window.exportToExcel = function () {
     const wb = XLSX.utils.book_new();
 
-    // ===== Лист 1: Материалы =====
     const materialsData = allMaterials.map(m => {
         const { receipts, issues, current } = calculateStock(m);
         return {
@@ -553,7 +722,6 @@ window.exportToExcel = function() {
     ];
     XLSX.utils.book_append_sheet(wb, wsMaterials, 'Материалы');
 
-    // ===== Лист 2: Журнал прихода =====
     const receiptsData = allReceipts.map(r => ({
         'Дата': r.receipt_date,
         'Материал': r.materials?.name || '—',
@@ -570,7 +738,6 @@ window.exportToExcel = function() {
     ];
     XLSX.utils.book_append_sheet(wb, wsReceipts, 'Журнал прихода');
 
-    // ===== Лист 3: Журнал выдачи =====
     const issuesData = allIssues.map(i => ({
         'Дата': i.issue_date,
         'Материал': i.materials?.name || '—',
@@ -607,6 +774,7 @@ async function init() {
     updateUserInfo();
     applyRoleToSidebar();
     initSidebar();
+    highlightActiveMenu(); // ← АВТОМАТИЧЕСКАЯ ПОДСВЕТКА АКТИВНОГО ПУНКТА МЕНЮ
 
     const role = getCurrentRole();
     const canEdit = ['admin', 'engineer', 'chief_engineer', 'mechanic', 'kladovshchik'].includes(role);
@@ -623,7 +791,6 @@ async function init() {
     renderIssues();
 }
 
-// Слушатели фильтров
 ['filterSearch', 'filterUnit', 'filterStock'].forEach(id => {
     getEl(id).addEventListener('input', renderMaterials);
     getEl(id).addEventListener('change', renderMaterials);
@@ -639,7 +806,7 @@ async function init() {
     getEl(id).addEventListener('change', renderIssues);
 });
 
-getEl('modal').addEventListener('click', function(e) { if (e.target === this) closeModal(); });
+getEl('modal').addEventListener('click', function (e) { if (e.target === this) closeModal(); });
 window.handleLogout = logout;
 
 init();
