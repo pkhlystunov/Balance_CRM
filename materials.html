@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="icon-192.png">
+    <title>Склад материалов</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/materials.css">
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+    <button class="mobile-toggle" id="mobile-toggle" aria-label="Открыть меню">
+        <i class="fas fa-bars"></i>
+    </button>
+
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <a href="dashboard.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: white;">
+                    <img src="icon-192.png" alt="Логотип" style="width: 32px; height: 32px; border-radius: 6px; object-fit: contain; background: white; padding: 2px;">
+                    <h2>HSE Portal</h2>
+                </a>
+                <button class="toggle-btn" id="toggle-sidebar" title="Свернуть меню">
+                    <i class="fas fa-chevron-left"></i>
+                </button>
+            </div>
+            <nav class="sidebar-menu">
+                <div class="menu-section">
+                    <div class="menu-section-title">Веб-сервисы</div>
+                    <a href="#" class="menu-item" id="menu-situational" onclick="alert('В разработке')"><i class="fas fa-chart-line"></i><span>Ситуационный центр</span></a>
+                    <a href="#" class="menu-item" id="menu-control" onclick="alert('В разработке')"><i class="fas fa-hard-hat"></i><span>Контроль ОТиПБ</span></a>
+                    <a href="test-public.html" class="menu-item" id="menu-test"><i class="fas fa-clipboard-check"></i><span>Тестирование по ОТ</span></a>
+                </div>
+                <div class="menu-section">
+                    <div class="menu-section-title">Модули ОТиПБ</div>
+                    <a href="personnel.html" class="menu-item" id="menu-personnel"><i class="fas fa-user-graduate"></i><span>Обучение и медосмотры</span></a>
+                    <a href="siz-registry.html" class="menu-item" id="menu-siz"><i class="fas fa-vest"></i><span>Реестр СИЗ</span></a>
+                    <a href="sout-opr.html" class="menu-item" id="menu-sout"><i class="fas fa-clipboard-list"></i><span>СОУТ и ОПР</span></a>
+                    <a href="tech.html" class="menu-item" id="menu-tech"><i class="fas fa-wrench"></i><span>Техника</span></a>
+                    <a href="materials.html" class="menu-item active" id="menu-materials"><i class="fas fa-boxes-stacked"></i><span>Склад материалов</span></a>
+                    <a href="test-analytics.html" class="menu-item" id="menu-analytics"><i class="fas fa-chart-bar"></i><span>Аналитика тестов</span></a>
+                    <a href="notifications.html" class="menu-item" id="menu-notifications"><i class="fas fa-bell"></i><span>Уведомления</span></a>
+                    <a href="users.html" class="menu-item admin-only" id="menu-users"><i class="fas fa-users-cog"></i><span>Пользователи</span></a>
+                </div>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <div class="top-header">
+                <div class="user-info">
+                    <i class="fas fa-user-circle" style="font-size: 1.5rem; color: #3498db;"></i>
+                    <span id="user-name">Загрузка...</span>
+                </div>
+                <div style="display: flex; gap: 15px; align-items: center;">
+                    <a href="notifications.html" class="notif-link" style="position: relative; color: #2c3e50; font-size: 1.2rem; text-decoration: none;">
+                        <i class="fas fa-bell"></i>
+                        <span class="notif-badge" id="notif-badge">0</span>
+                    </a>
+                    <button class="btn btn-danger" onclick="handleLogout()">
+                        <i class="fas fa-sign-out-alt"></i> Выход
+                    </button>
+                </div>
+            </div>
+
+            <div class="container" style="max-width: 100%; padding: 0;">
+                <div class="top-bar">
+                    <h2>Склад материалов</h2>
+                    <div class="top-bar-actions">
+                        <button class="btn btn-warning" onclick="exportToExcel()">📊 Экспорт Excel</button>
+                        <button class="btn btn-success" id="btnAddMaterial" style="display: none;" onclick="openModal('material')">➕ Материал</button>
+                        <button class="btn btn-primary" id="btnAddReceipt" style="display: none;" onclick="openModal('receipt')">📥 Приход</button>
+                        <button class="btn btn-info" id="btnAddIssue" style="display: none;" onclick="openModal('issue')">📤 Выдача</button>
+                    </div>
+                </div>
+
+                <!-- Вкладки -->
+                <div class="tabs">
+                    <button class="tab-btn active" onclick="switchTab('materials')">📦 Материалы</button>
+                    <button class="tab-btn" onclick="switchTab('receipts')">📥 Журнал прихода</button>
+                    <button class="tab-btn" onclick="switchTab('issues')">📤 Журнал выдачи</button>
+                </div>
+
+                <!-- Вкладка: Материалы -->
+                <div id="tab-materials" class="tab-content active">
+                    <div class="filters">
+                        <div class="filter-group">
+                            <label>Поиск по наименованию</label>
+                            <input type="text" id="filterSearch" placeholder="Введите название...">
+                        </div>
+                        <div class="filter-group">
+                            <label>Ед. измерения</label>
+                            <select id="filterUnit">
+                                <option value="">Все</option>
+                                <option value="шт">шт</option>
+                                <option value="м">м</option>
+                                <option value="п.м">п.м</option>
+                                <option value="кг">кг</option>
+                                <option value="л">л</option>
+                                <option value="рулон">рулон</option>
+                                <option value="кор">кор</option>
+                                <option value="компл">компл</option>
+                            </select>
+                        </div>
+                        <div class="filter-group">
+                            <label>Остаток</label>
+                            <select id="filterStock">
+                                <option value="">Все</option>
+                                <option value="zero">Нулевой</option>
+                                <option value="low">Низкий</option>
+                                <option value="ok">Норма</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Наименование</th>
+                                    <th>Ед. изм.</th>
+                                    <th>Нач. остаток</th>
+                                    <th>Приход</th>
+                                    <th>Выдано</th>
+                                    <th>Текущий остаток</th>
+                                    <th>Мин. остаток</th>
+                                    <th>Расположение</th>
+                                    <th>Фото</th>
+                                    <th>Действия</th>
+                                </tr>
+                            </thead>
+                            <tbody id="materialsTableBody">
+                                <tr><td colspan="10" class="empty-state">Загрузка...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Вкладка: Журнал прихода -->
+                <div id="tab-receipts" class="tab-content">
+                    <div class="filters">
+                        <div class="filter-group">
+                            <label>Поиск по материалу</label>
+                            <input type="text" id="filterReceiptSearch" placeholder="Название материала...">
+                        </div>
+                        <div class="filter-group">
+                            <label>Дата с</label>
+                            <input type="date" id="filterReceiptDateFrom">
+                        </div>
+                        <div class="filter-group">
+                            <label>Дата по</label>
+                            <input type="date" id="filterReceiptDateTo">
+                        </div>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Дата</th>
+                                    <th>Материал</th>
+                                    <th>Количество</th>
+                                    <th>Поставщик</th>
+                                    <th>№ документа</th>
+                                    <th>Примечание</th>
+                                    <th>Действия</th>
+                                </tr>
+                            </thead>
+                            <tbody id="receiptsTableBody">
+                                <tr><td colspan="7" class="empty-state">Загрузка...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Вкладка: Журнал выдачи -->
+                <div id="tab-issues" class="tab-content">
+                    <div class="filters">
+                        <div class="filter-group">
+                            <label>Поиск по материалу</label>
+                            <input type="text" id="filterIssueSearch" placeholder="Название материала...">
+                        </div>
+                        <div class="filter-group">
+                            <label>Получатель</label>
+                            <input type="text" id="filterRecipient" placeholder="ФИО...">
+                        </div>
+                        <div class="filter-group">
+                            <label>Объект</label>
+                            <input type="text" id="filterObject" placeholder="Название объекта...">
+                        </div>
+                        <div class="filter-group">
+                            <label>Дата с</label>
+                            <input type="date" id="filterIssueDateFrom">
+                        </div>
+                        <div class="filter-group">
+                            <label>Дата по</label>
+                            <input type="date" id="filterIssueDateTo">
+                        </div>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Дата</th>
+                                    <th>Материал</th>
+                                    <th>Количество</th>
+                                    <th>Получатель</th>
+                                    <th>Объект</th>
+                                    <th>Примечание</th>
+                                    <th>Действия</th>
+                                </tr>
+                            </thead>
+                            <tbody id="issuesTableBody">
+                                <tr><td colspan="7" class="empty-state">Загрузка...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Модальное окно -->
+            <div class="modal-overlay" id="modal">
+                <div class="modal-content modal-scrollable">
+                    <div class="modal-header">
+                        <h3 id="modalTitle">Добавить</h3>
+                        <button class="close-modal" onclick="closeModal()">&times;</button>
+                    </div>
+                    <form id="modalForm" onsubmit="saveData(event)">
+                        <input type="hidden" id="editId">
+                        <input type="hidden" id="modalType">
+                        <div id="modalFields"></div>
+                        <div class="form-actions">
+                            <button type="button" class="btn btn-secondary" onclick="closeModal()">Отмена</button>
+                            <button type="submit" class="btn btn-success" id="saveBtn">💾 Сохранить</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Предпросмотр фото -->
+            <div class="photo-preview-overlay" id="photoPreviewOverlay" onclick="closePhotoPreview()">
+                <div class="photo-preview-container" onclick="event.stopPropagation()">
+                    <button class="photo-preview-close" onclick="closePhotoPreview()">&times;</button>
+                    <img id="photoPreviewImg" src="" alt="Предпросмотр фото">
+                    <div class="photo-preview-caption">Нажмите вне фото или ✕ для закрытия</div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module" src="js/pages/materials.js"></script>
+</body>
+</html>
