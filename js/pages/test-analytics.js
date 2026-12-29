@@ -319,7 +319,7 @@ function setupFilters() {
 }
 
 async function init() {
-    const session = await requireRoles(['admin', 'engineer']);
+    const session = await requireRoles(['admin', 'engineer', 'chief_engineer']);
     if (!session) return;
 
     // 1. Обновляем имя и роль
