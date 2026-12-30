@@ -9,5 +9,5 @@
  * он предназначен для использования в клиентском коде.
  * Реальную защиту данных обеспечивают RLS-политики на стороне Supabase.
  */
-export const SUPABASE_URL = 'http://192.168.12.29:54321';
+export const SUPABASE_URL = 'http://192.168.0.207:54321';
 export const SUPABASE_ANON_KEY = 'sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH';
